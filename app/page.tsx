@@ -1,19 +1,30 @@
 'use client'
 
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import Head from 'next/head'
+import Link from 'next/link'
 import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { ScrollToPlugin } from 'gsap/ScrollToPlugin'
 import * as THREE from 'three'
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import {
   Code, Server, Cloud, Database, BarChart3, Bot, Globe2, LayoutDashboard,
-  MessageCircle, Network, Smartphone, Cpu, Boxes, GitBranch, Terminal,
-  Settings2, Linkedin, Github, Mail
+  MessageCircle, Network, Smartphone, Cpu, Boxes, GitBranch, Terminal, Settings2, Linkedin, Github, Mail
 } from 'lucide-react'
-import Link from 'next/link'
 
 gsap.registerPlugin(ScrollTrigger, ScrollToPlugin)
+
+/**
+ * Full updated page with enhanced Hero: Three.js + GSAP animations.
+ * Design and functionality preserved — animations layered in with performance guards.
+ *
+ * Notes:
+ * - Ensure three, gsap and lucide-react are installed.
+ * - Replace /Faisal.jpg and resume links as appropriate.
+ */
 
 export default function Page() {
   return (
@@ -39,27 +50,27 @@ export default function Page() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* NAVIGATION */
+/* NAVIGATION (unchanged layout; small animation polish)                      */
 /* -------------------------------------------------------------------------- */
 function MainNav() {
   useEffect(() => {
     const links = document.querySelectorAll('.nav-item')
 
-    // ✅ Must define before ScrollTrigger uses it
     const setActive = (id: string) => {
       links.forEach((link) => {
         const href = (link as HTMLAnchorElement).getAttribute('href')
         if (href === `#${id}`) {
           link.classList.add('text-indigo-400')
           link.classList.remove('text-white/90')
+          link.setAttribute('aria-current', 'true')
         } else {
           link.classList.remove('text-indigo-400')
           link.classList.add('text-white/90')
+          link.removeAttribute('aria-current')
         }
       })
     }
 
-    // Smooth scrolling when clicking nav items
     links.forEach((link) => {
       link.addEventListener('click', (e) => {
         e.preventDefault()
@@ -68,7 +79,6 @@ function MainNav() {
       })
     })
 
-    // Scroll-based active highlighting
     const sections = document.querySelectorAll('section[id]')
     sections.forEach((section) => {
       ScrollTrigger.create({
@@ -80,7 +90,6 @@ function MainNav() {
       })
     })
 
-    // Animate nav appearance on mount
     gsap.from('.nav-item', {
       opacity: 0,
       y: -10,
@@ -88,6 +97,10 @@ function MainNav() {
       duration: 0.6,
       ease: 'power2.out',
     })
+
+    return () => {
+      ScrollTrigger.getAll().forEach((s) => s.kill())
+    }
   }, [])
 
   return (
@@ -101,7 +114,7 @@ function MainNav() {
             <Link
               key={item}
               href={`#${item.toLowerCase()}`}
-              className="nav-item relative group cursor-pointer transition-colors"
+              className="nav-item relative group cursor-pointer transition-colors text-white/90"
             >
               {item}
               <span className="absolute bottom-[-2px] left-0 w-0 h-[2px] bg-indigo-400 transition-all group-hover:w-full"></span>
@@ -113,20 +126,44 @@ function MainNav() {
   )
 }
 
-
 /* -------------------------------------------------------------------------- */
-/* HERO */
+/* HERO - Enhanced animations (Three.js + GSAP)                               */
+/* - preserves layout, copy, and actions                                        */
+/* - performance-guarded WebGL init with graceful fallback                     */
+/* - layered GSAP sequences for entrance, hover, and subtle scroll parallax    */
 /* -------------------------------------------------------------------------- */
 function Hero() {
   const mountRef = useRef<HTMLDivElement | null>(null)
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null)
+  const composerRef = useRef<EffectComposer | null>(null)
   const frameRef = useRef<number | null>(null)
+  const pointerRef = useRef({ x: 0, y: 0 })
+  const [webglReady, setWebglReady] = useState(false)
 
   useEffect(() => {
     const container = mountRef.current!
     container.style.position = 'relative'
+    container.style.overflow = 'hidden'
 
-    // Canvas
+    // --- Capability check (safe)
+    const canInitWebGL = (() => {
+      try {
+        const testCanvas = document.createElement('canvas')
+        const ctx = testCanvas.getContext('webgl') || testCanvas.getContext('experimental-webgl')
+        return !!ctx
+      } catch {
+        return false
+      }
+    })()
+
+    if (!canInitWebGL) {
+      // fallback: keep design, no Three.js canvas
+      console.warn('WebGL not available — hero will use static background + GSAP text animations only.')
+      setWebglReady(false)
+      return
+    }
+
+    // --- Create renderer & canvas
     const canvas = document.createElement('canvas')
     Object.assign(canvas.style, {
       position: 'absolute',
@@ -134,21 +171,30 @@ function Hero() {
       width: '100%',
       height: '100%',
       zIndex: '0',
+      display: 'block',
     })
     container.appendChild(canvas)
 
-    // Renderer
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true })
-    renderer.setPixelRatio(window.devicePixelRatio)
-    renderer.setSize(container.clientWidth, container.clientHeight)
-    rendererRef.current = renderer
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true })
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+      renderer.setSize(container.clientWidth, container.clientHeight)
+      rendererRef.current = renderer
+    } catch (err) {
+      console.error('Failed to create WebGLRenderer:', err)
+      setWebglReady(false)
+      container.removeChild(canvas)
+      return
+    }
 
-    // Scene + Camera
+    // --- Scene + camera
     const scene = new THREE.Scene()
+    scene.background = null // transparent to allow CSS gradient underneath
     const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000)
-    camera.position.z = 8
+    camera.position.set(0, 0, 8)
 
-    // 🔵 Glowing central sphere (glass-like)
+    // --- Glass sphere (keeps original visual but animated)
     const sphereGeo = new THREE.SphereGeometry(2.8, 64, 64)
     const sphereMat = new THREE.MeshPhysicalMaterial({
       color: 0x0b1b3a,
@@ -165,7 +211,7 @@ function Hero() {
     sphere.position.set(0, 0.4, 0)
     scene.add(sphere)
 
-    // Lights
+    // --- Lights (animated)
     const light1 = new THREE.PointLight(0x6366f1, 1.2, 40)
     light1.position.set(5, 4, 8)
     const light2 = new THREE.PointLight(0x06b6d4, 1, 30)
@@ -173,10 +219,11 @@ function Hero() {
     const ambient = new THREE.AmbientLight(0x101b3d, 0.6)
     scene.add(light1, light2, ambient)
 
-    // Floating particles
-    const count = 300
-    const positions = new Float32Array(count * 3)
-    for (let i = 0; i < count; i++) {
+    // --- Particles (buffer geometry)
+    const particleCount = 300
+    const positions = new Float32Array(particleCount * 3)
+    const baseSpeed = 0.0006
+    for (let i = 0; i < particleCount; i++) {
       positions[i * 3] = (Math.random() - 0.5) * 20
       positions[i * 3 + 1] = (Math.random() - 0.5) * 10
       positions[i * 3 + 2] = (Math.random() - 0.5) * 10
@@ -187,53 +234,159 @@ function Hero() {
     const particles = new THREE.Points(pGeo, pMat)
     scene.add(particles)
 
-    // Resize
+    // --- Optional post-processing bloom (try/catch because some environments disable extensions)
+    let composer: EffectComposer | null = null
+    try {
+      composer = new EffectComposer(renderer)
+      composer.addPass(new RenderPass(scene, camera))
+      const bloom = new UnrealBloomPass(new THREE.Vector2(container.clientWidth, container.clientHeight), 0.4, 0.6, 0.2)
+      bloom.threshold = 0.15
+      bloom.strength = 0.6
+      bloom.radius = 0.8
+      composer.addPass(bloom)
+      composerRef.current = composer
+    } catch (err) {
+      // If postprocessing isn't available, fallback to direct render
+      composer = null
+      composerRef.current = null
+      console.warn('Postprocessing not available — skipping bloom:', err)
+    }
+
+    // --- Resize handler
     const onResize = () => {
       const w = container.clientWidth
       const h = container.clientHeight
       renderer.setSize(w, h)
       camera.aspect = w / h
       camera.updateProjectionMatrix()
+      if (composerRef.current) composerRef.current.setSize(w, h)
     }
     window.addEventListener('resize', onResize)
 
-    // 🎵 Breathing & rotation animation
+    // --- Pointer interaction (light, sphere tilt, particle attraction)
+    const pointer = { x: 0, y: 0 }
+    const onPointerMove = (e: PointerEvent) => {
+      const rect = container.getBoundingClientRect()
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1
+      pointerRef.current.x = pointer.x
+      pointerRef.current.y = pointer.y
+    }
+    container.addEventListener('pointermove', onPointerMove)
+
+    // --- Visibility handling for performance
+    let visible = true
+    const onVisibility = () => {
+      visible = !document.hidden
+      if (!visible && frameRef.current) cancelAnimationFrame(frameRef.current)
+      else if (visible) animate() // resume
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+
+    // --- Animation loop (GSAP-friendly timings & eased motions)
     let t = 0
     const animate = () => {
+      if (!visible) return
       t += 0.02
-      const pulse = Math.sin(t) * 0.05 + 0.95 // breathing effect
+
+      // breathing effect on sphere scale (subtle)
+      const pulse = Math.sin(t) * 0.05 + 0.95
       sphere.scale.set(pulse, pulse, pulse)
 
-      // Subtle rotations & light rhythm
-      sphere.rotation.y += 0.002
-      sphere.rotation.x = Math.sin(t * 0.3) * 0.03
-      particles.rotation.y += 0.0008
+      // sphere micro-rotation & pointer influenced tilt
+      sphere.rotation.y += 0.002 + Math.sin(t * 0.3) * 0.0008
+      sphere.rotation.x = Math.sin(t * 0.3) * 0.03 + pointerRef.current.y * 0.05
+      sphere.rotation.z = pointerRef.current.x * -0.04
 
+      // lights rhythm
       const intensity = 1 + Math.sin(t * 0.8) * 0.15
-      sphereMat.emissiveIntensity = 0.4 + Math.sin(t * 0.8) * 0.2
       light1.intensity = intensity
-      light2.intensity = intensity * 0.8
+      light2.intensity = intensity * 0.85
+      sphereMat.emissiveIntensity = 0.4 + Math.sin(t * 0.8) * 0.2
 
-      renderer.render(scene, camera)
+      // particles gentle rotation + attraction to pointer
+      particles.rotation.y += baseSpeed * 1.2
+      const posAttr = pGeo.getAttribute('position') as THREE.BufferAttribute
+      for (let i = 0; i < particleCount; i++) {
+        const ix = i * 3
+        // mild attraction force towards pointer projected into world
+        const dx = pointerRef.current.x * 6 - posAttr.array[ix]
+        const dy = pointerRef.current.y * 3 - posAttr.array[ix + 1]
+        posAttr.array[ix] += dx * 0.0006
+        posAttr.array[ix + 1] += dy * 0.00035
+        // wrap-around bounds
+        if (posAttr.array[ix] > 22) posAttr.array[ix] = -22
+        if (posAttr.array[ix] < -22) posAttr.array[ix] = 22
+        if (posAttr.array[ix + 1] > 12) posAttr.array[ix + 1] = -12
+        if (posAttr.array[ix + 1] < -12) posAttr.array[ix + 1] = 12
+      }
+      posAttr.needsUpdate = true
+
+      // camera soft parallax based on pointer
+      camera.position.x += (pointerRef.current.x * 0.18 - camera.position.x) * 0.06
+      camera.position.y += (pointerRef.current.y * 0.08 - camera.position.y) * 0.06
+      camera.lookAt(0, 0, 0)
+
+      // render via composer if available (bloom), else direct renderer
+      if (composerRef.current) composerRef.current.render()
+      else renderer.render(scene, camera)
+
       frameRef.current = requestAnimationFrame(animate)
     }
+
+    // --- initial small animation for entrance (smoother than immediate static)
+    gsap.fromTo(
+      sphere.scale,
+      { x: 0.85, y: 0.85, z: 0.85 },
+      { x: 1, y: 1, z: 1, duration: 1.2, ease: 'power3.out' }
+    )
+
+    setWebglReady(true)
     animate()
 
+    // cleanup
     return () => {
       if (frameRef.current) cancelAnimationFrame(frameRef.current)
       window.removeEventListener('resize', onResize)
-      renderer.dispose()
-      container.removeChild(canvas)
+      container.removeEventListener('pointermove', onPointerMove)
+      document.removeEventListener('visibilitychange', onVisibility)
+      if (composerRef.current) {
+        try {
+          composerRef.current.dispose()
+        } catch {}
+      }
+      try {
+        renderer.dispose()
+      } catch {}
+      try {
+        container.querySelectorAll('canvas').forEach((c) => c.remove())
+      } catch {}
     }
   }, [])
 
-  // Entrance animation
+  // --- GSAP entrance + micro-interactions for text and buttons (keeps original layout)
   useEffect(() => {
     const tl = gsap.timeline()
-    tl.from('.hero-img', { scale: 0.8, opacity: 0, duration: 1, ease: 'back.out(1.7)' })
+    tl.from('.hero-img', { scale: 0.86, opacity: 0, duration: 0.9, ease: 'back.out(1.6)' })
     tl.from('.hero-title', { y: 40, opacity: 0, duration: 1, ease: 'power3.out' }, '-=0.6')
-    tl.from('.hero-sub', { y: 20, opacity: 0, duration: 0.8 }, '-=0.5')
-    tl.from('.hero-btn', { scale: 0.9, opacity: 0, stagger: 0.15, duration: 0.6 }, '-=0.3')
+    tl.from('.hero-sub', { y: 20, opacity: 0, duration: 0.8 }, '-=0.6')
+    tl.from('.hero-btn', { scale: 0.96, opacity: 0, stagger: 0.12, duration: 0.6 }, '-=0.3')
+
+    // hover micro interactions on CTA using GSAP (keeps existing classes)
+    const ctas = document.querySelectorAll('.hero-btn')
+    ctas.forEach((btn) => {
+      const enter = () => gsap.to(btn, { scale: 1.04, boxShadow: '0 10px 30px rgba(99,102,241,0.12)', duration: 0.28 })
+      const leave = () => gsap.to(btn, { scale: 1, boxShadow: '0 8px 22px rgba(0,0,0,0.16)', duration: 0.28 })
+      btn.addEventListener('pointerenter', enter)
+      btn.addEventListener('pointerleave', leave)
+    })
+
+    return () => {
+      ctas.forEach((btn) => {
+        btn.removeEventListener('pointerenter', () => {})
+        btn.removeEventListener('pointerleave', () => {})
+      })
+    }
   }, [])
 
   return (
@@ -280,7 +433,7 @@ function Hero() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* ABOUT */
+/* ABOUT (unchanged)                                                           */
 /* -------------------------------------------------------------------------- */
 function About() {
   useEffect(() => {
@@ -299,7 +452,7 @@ function About() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* SKILLS */
+/* SKILLS (unchanged, minor GSAP reveal already present)                       */
 /* -------------------------------------------------------------------------- */
 function Skills() {
   const skills = [
@@ -333,7 +486,7 @@ function Skills() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* SERVICES */
+/* SERVICES (unchanged)                                                        */
 /* -------------------------------------------------------------------------- */
 function Services() {
   const services = [
@@ -368,7 +521,7 @@ function Services() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* PROJECTS */
+/* PROJECTS (unchanged)                                                        */
 /* -------------------------------------------------------------------------- */
 function Projects() {
   const projects = [
@@ -404,7 +557,7 @@ function Projects() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* RESUME + CONTACT + FOOTER */
+/* RESUME + CONTACT + FOOTER (unchanged)                                       */
 /* -------------------------------------------------------------------------- */
 function ResumeSection() {
   return (
@@ -430,9 +583,9 @@ function Footer() {
   return (
     <footer className="py-8 text-center text-sm text-gray-400 flex flex-col items-center gap-4">
       <div className="flex gap-6">
-        <a href="https://linkedin.com/in/faisalkhan23" target="_blank" rel="noreferrer" className="hover:text-indigo-300"><Linkedin size={20} /></a>
-        <a href="https://github.com/Faisal356" target="_blank" rel="noreferrer" className="hover:text-indigo-300"><Github size={20} /></a>
-        <a href="mailto:faisalafridi574@gmail.com" className="hover:text-indigo-300"><Mail size={20} /></a>
+        <a href="https://linkedin.com/in/faisalkhan23" target="_blank" rel="noreferrer" className="hover:text-indigo-300" aria-label="LinkedIn"><Linkedin size={20} /></a>
+        <a href="https://github.com/Faisal356" target="_blank" rel="noreferrer" className="hover:text-indigo-300" aria-label="GitHub"><Github size={20} /></a>
+        <a href="mailto:faisalafridi574@gmail.com" className="hover:text-indigo-300" aria-label="Email"><Mail size={20} /></a>
       </div>
       <div>© {new Date().getFullYear()} Faisal Khan — Built with Next.js, Tailwind, Three.js & GSAP</div>
     </footer>
